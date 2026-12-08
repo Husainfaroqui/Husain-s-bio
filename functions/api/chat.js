@@ -50,7 +50,7 @@ export async function onRequestPost({ request, env }) {
     }
 
     const apiResponse = await fetch(
-      "https://token.sensetime.com/api/v1/chat/completions",
+      "https://token.sensenova.cn/v1/chat/completions",
       {
         method: "POST",
         headers: {
