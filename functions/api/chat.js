@@ -80,7 +80,17 @@ Answer general questions helpfully and accurately. Explain concepts clearly at a
     const data = await apiResponse.json().catch(() => ({}));
 
     if (!apiResponse.ok) {
-      // Avoid exposing provider diagnostics or account details to website visitors.
+      // Log provider diagnostics in Cloudflare without logging request headers or the API key.
+      const diagnostic = typeof data === "object" && data !== null
+        ? JSON.stringify(data).slice(0, 1000)
+        : String(data).slice(0, 1000);
+      console.error("SenseNova API error:", {
+        status: apiResponse.status,
+        statusText: apiResponse.statusText,
+        response: diagnostic.replaceAll(env.SENSENOVA_API_KEY, "[REDACTED]")
+      });
+
+      // Keep provider diagnostics private from website visitors.
       return json(
         { error: apiResponse.status === 429
             ? "Husain's AI is temporarily busy. Please try again later."
@@ -95,7 +105,9 @@ Answer general questions helpfully and accurately. Explain concepts clearly at a
     }
 
     return json({ reply: reply.trim() });
-  } catch {
+  } catch (error) {
+    // Log the runtime/network error, but never log request headers or secrets.
+    console.error("Husain's AI request failed:", error?.message || "Unknown error");
     return json({ error: "Something went wrong. Please try again." }, 500);
   }
 }
