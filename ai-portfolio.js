@@ -364,51 +364,35 @@ target.parentNode.insertBefore(section, target);
 
 function findKnowledgeAnswer(question) {
   const database = window.HUSAIN_AI_KNOWLEDGE || [];
-
-  if (!database.length) {
-    return "My knowledge base is not loaded yet. Please refresh the page and try again.";
-  }
+  if (!database.length) return null;
 
   const q = normalizeText(question);
-
   let bestMatch = null;
   let bestScore = 0;
 
   for (const item of database) {
-    for (const key of item.keys) {
+    for (const key of item.keys || []) {
       const k = normalizeText(key);
+      if (!k) continue;
 
-      if (q === k) {
-        return item.answer;
-      }
+      if (q === k) return item.answer;
 
       if (q.includes(k)) {
         const score = 100 + k.length;
-
         if (score > bestScore) {
           bestScore = score;
           bestMatch = item;
         }
-
         continue;
       }
 
       const questionWords = q.split(" ").filter(word => word.length >= 2);
       const keyWords = k.split(" ").filter(word => word.length >= 2);
+      if (!keyWords.length) continue;
 
-      let matchedWords = 0;
-
-      for (const word of keyWords) {
-        if (questionWords.includes(word)) {
-          matchedWords++;
-        }
-      }
-
+      const matchedWords = keyWords.filter(word => questionWords.includes(word)).length;
       if (matchedWords > 0) {
-        const score =
-          (matchedWords / keyWords.length) * 80 +
-          matchedWords * 5;
-
+        const score = (matchedWords / keyWords.length) * 80 + matchedWords * 5;
         if (score > bestScore) {
           bestScore = score;
           bestMatch = item;
@@ -417,37 +401,67 @@ function findKnowledgeAnswer(question) {
     }
   }
 
-  if (bestMatch && bestScore >= 35) {
-    return bestMatch.answer;
-  }
-
-  return "I don't have a prepared answer for that question yet. Try asking me about Biology, Chemistry, Physics, Medicine, AI, Technology, Research, or Husain.";
+  return bestMatch && bestScore >= 35 ? bestMatch.answer : null;
 }
 
-function askAI(question) {
-  if (!question.trim()) return;
+let isRequestInProgress = false;
+
+async function askAI(question) {
+  const cleanQuestion = question.trim();
+  if (!cleanQuestion || isRequestInProgress) return;
 
   input.value = "";
+  addMessage(cleanQuestion, "user");
+  messages.push({ role: "user", content: cleanQuestion });
 
-  addMessage(question, "user");
+  // Keep the existing curated answers as the first choice.
+  const preparedAnswer = findKnowledgeAnswer(cleanQuestion);
+  if (preparedAnswer) {
+    addMessage(preparedAnswer, "assistant");
+    messages.push({ role: "assistant", content: preparedAnswer });
+    messageBox.scrollTop = messageBox.scrollHeight;
+    return;
+  }
 
-  messages.push({
-    role: "user",
-    content: question
-  });
+  // If no prepared answer matches, ask SenseNova through the secure Pages Function.
+  isRequestInProgress = true;
+  const sendButton = document.getElementById("hp-ai-send");
+  const thinkingMessage = addMessage("Thinking...", "assistant");
+  input.disabled = true;
+  sendButton.disabled = true;
+  sendButton.style.opacity = "0.55";
 
-  const answer = findKnowledgeAnswer(question);
-
-  setTimeout(() => {
-    addMessage(answer, "assistant");
-
-    messages.push({
-      role: "assistant",
-      content: answer
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: messages.slice(-12) })
     });
 
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || "Husain's AI is temporarily unavailable. Please try again.");
+    }
+
+    const answer = typeof data.reply === "string" && data.reply.trim()
+      ? data.reply.trim()
+      : "I couldn't generate a response. Please try again.";
+
+    thinkingMessage.textContent = answer;
+    messages.push({ role: "assistant", content: answer });
+  } catch (error) {
+    const errorMessage = error.message ||
+      "I couldn't connect to the AI service. Please try again.";
+    thinkingMessage.textContent = errorMessage;
+    messages.push({ role: "assistant", content: errorMessage });
+  } finally {
+    isRequestInProgress = false;
+    input.disabled = false;
+    sendButton.disabled = false;
+    sendButton.style.opacity = "";
+    input.focus();
     messageBox.scrollTop = messageBox.scrollHeight;
-  }, 350);
+  }
 }
 
   form.addEventListener("submit", (event) => {
